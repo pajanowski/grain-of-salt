@@ -2,6 +2,7 @@
 	import '../../app.css';
 	import favicon from '$lib/assets/favicon.svg';
 	import MobileFloatingButtons from '$lib/component/MobileFloatingButtons.svelte';
+	import Home from '@lucide/svelte/icons/home';
 	import { api, createRecipe as apiCreateRecipe, errorMessage } from '$lib/api';
 	import { enhance } from '$app/forms';
 	import { afterNavigate, invalidateAll } from '$app/navigation';
@@ -211,7 +212,17 @@
 	>
 			<!-- Sidebar header -->
 			<div class="flex items-center justify-between border-b border-stone-200 px-4 py-3">
-				<a href="/mise" class="font-semibold text-stone-700 hover:text-amber-800">Grain of Salt</a>
+				<div class="flex items-center gap-1.5">
+					<!-- Home button — app icon-style shortcut next to the title link -->
+					<a
+						href="/mise"
+						class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-600 bg-amber-100 text-amber-800 transition-colors duration-150 hover:bg-amber-200 active:bg-amber-300"
+						aria-label="Home"
+					>
+						<Home class="h-5 w-5" aria-hidden="true" />
+					</a>
+					<a href="/mise" class="font-semibold text-stone-700 hover:text-amber-800">Grain of Salt</a>
+				</div>
 				<button
 					class="btn-amber secondary flex h-10 w-10 items-center justify-center rounded-lg"
 					onclick={() => {

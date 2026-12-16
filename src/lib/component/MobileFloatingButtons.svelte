@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { ButtonGroup } from '$lib/components/ui/button-group/index.js';
-	import { Button } from '$lib/components/ui/button/index.js';
 	import Search from '@lucide/svelte/icons/search';
 	import Menu from '@lucide/svelte/icons/menu';
 	import X from '@lucide/svelte/icons/x';
@@ -16,14 +14,29 @@
 	} = $props();
 </script>
 
-<div class="mfb-wrap md:hidden">
-	<ButtonGroup orientation="horizontal" aria-label="Mobile actions">
-		<Button variant="outline" size="icon" aria-label="Search recipes" onclick={onSearch}>
+<!--
+	Mobile floating action bar. Fixed to the bottom center of the viewport,
+	solid amber background (matches the app's .btn-amber theme), square-pill
+	shape with the two actions split by a divider.
+-->
+<div class="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 md:hidden">
+	<div
+		role="group"
+		aria-label="Mobile actions"
+		class="flex overflow-hidden rounded-xl border border-amber-600 bg-amber-300 shadow-[0_10px_15px_-3px_rgba(0,0,0,0.25),0_4px_6px_-4px_rgba(0,0,0,0.25)]"
+	>
+		<button
+			type="button"
+			class="flex h-12 w-14 items-center justify-center text-amber-950 transition-colors duration-150 hover:bg-amber-400 active:bg-amber-500"
+			aria-label="Search recipes"
+			onclick={onSearch}
+		>
 			<Search class="h-5 w-5" aria-hidden="true" />
-		</Button>
-		<Button
-			variant="outline"
-			size="icon"
+		</button>
+
+		<button
+			type="button"
+			class="flex h-12 w-14 items-center justify-center border-l border-amber-600 text-amber-950 transition-colors duration-150 hover:bg-amber-400 active:bg-amber-500"
 			aria-label={sidebarCollapsed ? 'Open menu' : 'Close menu'}
 			aria-expanded={!sidebarCollapsed}
 			onclick={onToggleSidebar}
@@ -35,25 +48,6 @@
 				<!-- Menu open — show X to close it -->
 				<X class="h-5 w-5" aria-hidden="true" />
 			{/if}
-		</Button>
-	</ButtonGroup>
+		</button>
+	</div>
 </div>
-
-<!--
-	Floating positioning only — color/sizing comes from the shadcn Button
-	component (`variant="outline" size="icon"`). The shadow on the wrapper
-	keeps the FAB visually lifted above the content.
--->
-<style>
-	.mfb-wrap {
-		position: fixed;
-		left: 50%;
-		bottom: 1rem;
-		z-index: 50;
-		transform: translateX(-50%);
-		box-shadow:
-			0 10px 15px -3px rgba(0, 0, 0, 0.1),
-			0 4px 6px -4px rgba(0, 0, 0, 0.1);
-		border-radius: 9999px;
-	}
-</style>
