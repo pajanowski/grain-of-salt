@@ -8,7 +8,16 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		// Already logged in — bounce home.
 		throw redirect(303, url.searchParams.get('next') ?? '/mise');
 	}
-	return { supabaseConfigured: Boolean(env.PUBLIC_SUPABASE_URL), isLocal: /localhost|127\.0\.0\.1/.test(env.PUBLIC_SUPABASE_URL ?? '') };
+	// The sign-in email links here with the address and code prefilled
+	// (?email=…&code=…) so the reader lands straight on the verify step.
+	const prefillEmail = url.searchParams.get('email')?.trim() ?? '';
+	const prefillCode = url.searchParams.get('code')?.trim() ?? '';
+	return {
+		supabaseConfigured: Boolean(env.PUBLIC_SUPABASE_URL),
+		isLocal: /localhost|127\.0\.0\.1/.test(env.PUBLIC_SUPABASE_URL ?? ''),
+		prefillEmail,
+		prefillCode
+	};
 };
 
 export const actions: Actions = {

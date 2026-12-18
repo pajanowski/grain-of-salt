@@ -5,9 +5,14 @@
 	import Spinner from '$lib/component/Spinner.svelte';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
+	// Landing with ?email=…&code=… (from the sign-in email) opens the verify
+	// step directly; actions then take over via `form`.
 	let manualStep = $state<'request' | 'verify' | null>(null);
-	let step = $derived(manualStep ?? (form?.step === 'verify' ? 'verify' : 'request'));
-	let token = $state<string>('');
+	let step = $derived(
+		manualStep ?? (form?.step ?? (data.prefillCode ? 'verify' : 'request'))
+	);
+	let token = $state<string>(data.prefillCode);
+	const email = $derived(form?.email ?? data.prefillEmail);
 	const otpPattern = '[0-9]{8}';
 
 	// Tracks whether either form action is in-flight. Updated by use:enhance callbacks.
@@ -54,7 +59,7 @@
 						name="email"
 						required
 						disabled={$pending}
-						value={form?.email ?? ''}
+						value={email}
 						autocomplete="email"
 					/>
 				</label>
@@ -71,7 +76,7 @@
 			</form>
 		{:else}
 			<p class="mb-4 text-sm text-stone-600">
-				Code sent to <strong>{form?.email}</strong>. Check your inbox.
+				Code sent to <strong>{email}</strong>. Check your inbox.
 				{#if data.isLocal}
 					(or <a href="http://127.0.0.1:54324" target="_blank" rel="noopener" class="underline">Mailpit</a> in local dev).
 				{/if}
@@ -88,7 +93,7 @@
 				}}
 				class="flex flex-col gap-3"
 			>
-				<input type="hidden" name="email" value={form?.email ?? ''} />
+				<input type="hidden" name="email" value={email} />
 				<label class="flex flex-col gap-1 text-sm text-stone-700">
 					<span>8-digit code</span>
 					<input
