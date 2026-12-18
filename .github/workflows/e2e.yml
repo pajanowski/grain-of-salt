@@ -46,10 +46,12 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Install Supabase CLI to bring up the local stack (Postgres + GoTrue
-      # + Mailpit for OTP capture + Studio).
+      # + Mailpit for OTP capture + Studio). Latest v2: reads [local_smtp]
+      # (v2.108+) which supabase/config.toml now uses; v3 is skipped for now
+      # because it changes db command defaults and hosted-change gating.
       - name: Install Supabase CLI
         run: |
-          curl -fsSL "https://github.com/supabase/cli/releases/download/v2.6.8/supabase_linux_amd64.tar.gz" \
+          curl -fsSL "https://github.com/supabase/cli/releases/download/v2.122.0/supabase_linux_amd64.tar.gz" \
             | tar -xz -C /tmp
           install -m 0755 /tmp/supabase /usr/local/bin/supabase
           supabase --version
