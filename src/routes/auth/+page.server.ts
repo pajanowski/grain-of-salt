@@ -41,8 +41,10 @@ export const actions: Actions = {
 				// the deployed origin, not whatever Supabase's project
 				// `site_url` happens to be set to. Supabase still requires
 				// this origin be present in Auth → URL Configuration →
-				// Additional Redirect URLs on the hosted project.
-			emailRedirectTo: `${url.origin}/auth`
+				// Additional Redirect URLs on the hosted project. /auth/callback
+				// exchanges the one-time code for a session (one-click sign-in);
+				// the emailed 8-digit code remains the cross-browser fallback.
+			emailRedirectTo: `${url.origin}/auth/callback`
 			}
 		});
 
