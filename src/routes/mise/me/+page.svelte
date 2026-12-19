@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { goto } from '$app/navigation';
+	import Spinner from '$lib/component/Spinner.svelte';
 	let { data } = $props();
 
 	let displayName = $state(data.displayName ?? '');
@@ -21,15 +23,15 @@
 			const res = await fetch('/mise/api/seed', { method: 'POST' });
 			const json = await res.json() as { ok: boolean; error?: string };
 			if (json.ok) {
-				seedMsg = { ok: true, msg: 'Sample recipes seeded! Reload to see them.' };
-			} else {
-				seedMsg = { ok: false, msg: json.error ?? 'Seed failed' };
+				seeding = false;
+				await goto('/mise');
+				return;
 			}
+			seedMsg = { ok: false, msg: json.error ?? 'Seed failed' };
 		} catch {
 			seedMsg = { ok: false, msg: 'Network error — is the server running?' };
-		} finally {
-			seeding = false;
 		}
+		seeding = false;
 	}
 </script>
 
@@ -74,21 +76,29 @@
 		<dd>{new Date(data.createdAt).toLocaleString()}</dd>
 	</dl>
 
-	{#if data.recipeCount === 0}
-		<div class="mt-8 rounded border border-stone-200 bg-stone-50 p-4">
-			<p class="mb-3 text-sm text-stone-600">You have no recipes yet.</p>
-			<button
-				type="button"
-				class="rounded bg-sky-700 px-4 py-2 text-sm text-white hover:bg-sky-600"
-				onclick={seedRecipes}
-			>
-				{seeding ? 'Seeding…' : 'Seed sample recipes'}
-			</button>
-			{#if seedMsg}
-				<p class="mt-2 text-sm" class:text-green-600={seedMsg.ok} class:text-red-600={!seedMsg.ok}>
-					{seedMsg.msg}
-				</p>
+	<div class="mt-8 rounded border border-stone-200 bg-stone-50 p-4">
+		<p class="mb-3 text-sm text-stone-600">
+			{data.recipeCount === 0
+				? 'You have no recipes yet. Seed the four sample recipes to get started.'
+				: `You have ${data.recipeCount} recipe${data.recipeCount === 1 ? '' : 's'}. Seeding replaces all of them with the four sample recipes.`}
+		</p>
+		<button
+			type="button"
+			class="flex items-center gap-2 rounded bg-sky-700 px-4 py-2 text-sm text-white hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-60"
+			onclick={seedRecipes}
+			disabled={seeding}
+		>
+			{#if seeding}
+				<Spinner />
+				Seeding…
+			{:else}
+				Seed sample recipes
 			{/if}
-		</div>
-	{/if}
+		</button>
+		{#if seedMsg}
+			<p class="mt-2 text-sm" class:text-green-600={seedMsg.ok} class:text-red-600={!seedMsg.ok}>
+				{seedMsg.msg}
+			</p>
+		{/if}
+	</div>
 </div>

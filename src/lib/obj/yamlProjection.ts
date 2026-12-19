@@ -15,6 +15,12 @@ import type { RecipeNode } from './RecipeNode.svelte';
  * Deliberately projection-only plumbing: `change.id` is stored under
  * `change_id` (visible, informational); `targetId`/`body.id`/node ids
  * are the identity fields protected by the editor.
+ *
+ * Unset values are rendered as `''`, never `null` — a `null` in the
+ * buffer reads as "broken" to users. The text → changes reconciler must
+ * treat `''` as "unset" for these fields (notably `parent_id` and
+ * `target_id`, whose real value is null, and `imagePaths`, whose real
+ * unset value is null per the replay contract).
  */
 
 /** Keys whose values are stable identifiers. Their values get locked in the editor. */
@@ -38,12 +44,12 @@ export function projectNodeYaml(node: RecipeNode): NodeProjection {
 function toProjection(node: RecipeNode) {
 	return {
 		name: node.name,
-		description: node.description ?? null,
-		note: node.note ?? null,
+		description: node.description ?? '',
+		note: node.note ?? '',
 		node_id: node.id,
-		parent_id: node.parentId,
-		author: node.author,
-		source: node.source,
+		parent_id: node.parentId ?? '',
+		author: node.author ?? '',
+		source: node.source ?? '',
 		ingredient_changes: node.ingredientChanges.map(projectChange),
 		direction_changes: node.directionChanges.map(projectChange)
 	};
@@ -53,21 +59,33 @@ function projectChange(change: IngredientChange | DirectionChange) {
 	return {
 		change_id: change.id,
 		change_type: change.changeType,
-		target_id: change.targetId,
-		note: change.note ?? null,
+		target_id: change.targetId ?? '',
+		note: change.note ?? '',
 		...(change.body ? { body: { id: change.body.id, ...stripId(change.body) } } : {})
 	};
 }
 
 function stripId<T extends { id: string }>(body: T): Omit<T, 'id'> {
 	const { id: _id, ...rest } = body;
-	return rest;
+	return mapNulls(rest);
+}
+
+function mapNulls<T extends Record<string, unknown>>(body: T): T {
+	// Body fields are optional (note, imagePaths) — show '' instead of null.
+	return Object.fromEntries(
+		Object.entries(body).map(([k, v]) => [k, v ?? ''])
+	) as T;
 }
 
 /**
  * Locate the exact text spans of every protected id value by parsing the
  * projected YAML. Offsets are byte-identical to the buffer offsets as
  * long as the document uses "\n" line separators (YAML.stringify does).
+ *
+ * Empty id values (`key: ''`) are locked across their full quoted span:
+ * a zero-width span could not block inserts, but the two quote
+ * characters give the lock real width, so the user can neither type
+ * between the quotes nor delete them.
  */
 function findIdRanges(text: string): ProtectedRange[] {
 	const doc = parseDocument(text);
@@ -80,8 +98,7 @@ function findIdRanges(text: string): ProtectedRange[] {
 					isScalar(pair.key) &&
 					ID_KEYS[String(pair.key.value)] &&
 					isScalar(pair.value) &&
-					typeof pair.value.value === 'string' &&
-					pair.value.value !== ''
+					typeof pair.value.value === 'string'
 				) {
 					const [from, to] = pair.value.range ?? [];
 					if (from !== undefined && to !== undefined) ranges.push({ from, to });
