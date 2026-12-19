@@ -9,6 +9,8 @@ declare global {
 			safeGetSession: () => Promise<{ session: Session | null; user: User | null }>;
 			session: Session | null;
 			user: User | null;
+			/** True inside the shared demo recipe space (/mise/demo); read-only seed data served client-side. */
+			demoMode?: boolean;
 		}
 		// interface PageData {}
 		// interface PageState {}
