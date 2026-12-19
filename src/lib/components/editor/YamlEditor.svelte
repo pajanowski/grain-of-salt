@@ -18,46 +18,15 @@
 		let cancelled = false;
 
 		void (async () => {
-			const [{ basicSetup }, { yaml }, { EditorState, RangeSet, StateField }, { Decoration, EditorView: EV }] =
+			const [{ basicSetup }, { yaml }, { RangeSet }, { Decoration, EditorView: EV }, { protectIdRanges }] =
 				await Promise.all([
 					import('codemirror'),
 					import('@codemirror/lang-yaml'),
 					import('@codemirror/state'),
-					import('@codemirror/view')
+					import('@codemirror/view'),
+					import('./protectIds')
 				]);
 			if (cancelled || !host) return;
-
-			// Id positions must survive document edits: every keystroke elsewhere
-			// shifts them. Keeping them in a StateField lets each transaction map
-			// the ranges through its own changes, so the lock never goes stale.
-			const idRangesField = StateField.define<readonly { from: number; to: number }[]>({
-				create: () => ranges,
-				update(value, tr) {
-					if (!tr.docChanged) return value;
-					return value.map((r) => ({ from: tr.changes.mapPos(r.from, -1), to: tr.changes.mapPos(r.to, 1) }));
-				}
-			});
-
-			// Any transaction touching a locked range is canceled outright
-			// (ChangeSet.filter cannot suppress zero-width inserts inside a
-			// range, so partial clipping is not expressible there). The
-			// straddle case keeps the protected text at the cost of dropping
-			// the surrounding edit — acceptable while the surface is
-			// preview-only.
-			const lockIds = EditorState.transactionFilter.of((tr) => {
-				const locked = tr.startState.field(idRangesField, false) ?? [];
-				if (!tr.docChanged || locked.length === 0) return tr;
-				let touches = false;
-				tr.changes.iterChangedRanges(
-					(fromA, toA) => {
-						for (const r of locked) {
-							if (fromA < r.to && toA > r.from) touches = true;
-						}
-					},
-					true
-				);
-				return touches ? [] : tr;
-			});
 
 			const decorations = ranges.map((r) =>
 				Decoration.mark({
@@ -73,8 +42,7 @@
 					basicSetup,
 					yaml(),
 					EV.lineWrapping,
-					idRangesField,
-					lockIds,
+					protectIdRanges(ranges),
 					EV.decorations.of(RangeSet.of(decorations, true)),
 					EV.theme({
 						'&': { fontSize: '13px', background: 'transparent' },
