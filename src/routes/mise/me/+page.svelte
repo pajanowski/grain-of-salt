@@ -80,7 +80,7 @@
 		<p class="mb-3 text-sm text-stone-600">
 			{data.recipeCount === 0
 				? 'You have no recipes yet. Seed the four sample recipes to get started.'
-				: `You have ${data.recipeCount} recipe${data.recipeCount === 1 ? '' : 's'}. Seeding replaces all of them with the four sample recipes.`}
+				: `You have ${data.recipeCount} recipe${data.recipeCount === 1 ? '' : 's'}. Seeding adds the four sample recipes alongside them.`}
 		</p>
 		<button
 			type="button"

@@ -2,15 +2,15 @@
  * Static seed data for recipe nodes. Shared between the CLI seed script
  * (`scripts/seed.ts`) and the in-app seed API (`/mise/api/seed`).
  *
- * Exports `seedForUser(ownerId)` which wipes the user's existing nodes and
- * inserts the four sample omelette recipes (Simple / French / Cheese / Denver)
- * forming a parent-child DAG. Directions use `#<ingredient-uuid>` ingredient
- * references so the demo exercises the direction ingredient-refs feature.
+ * Exports `seedForUser(ownerId)` which adds the four sample omelette recipes
+ * (Simple / French / Cheese / Denver) to the user's account without touching
+ * their existing recipes. The samples form a parent-child DAG. Directions use
+ * `#<ingredient-uuid>` ingredient references so the demo exercises the
+ * direction ingredient-refs feature.
  */
 import { v4 as uuidv4 } from 'uuid';
 import { db } from './db/index.js';
 import { recipeNodes } from './db/schema.js';
-import { eq } from 'drizzle-orm';
 import type { IngredientChange, DirectionChange } from '$lib/obj/RecipeNode.svelte';
 
 // Stable ingredient/direction ids so edits in child nodes can target rows
@@ -303,11 +303,8 @@ function directionEdit(targetId: string, body: string): DirectionChange {
 
 // ─── Public API ─────────────────────────────────────────────────────────────
 
-/** Insert the four sample recipes for `ownerId`, replacing any existing nodes. */
+/** Insert the four sample recipes for `ownerId`, leaving their existing recipes untouched. */
 export async function seedForUser(ownerId: string): Promise<void> {
-	// Delete all existing nodes for this user (cascade deletes children).
-	await db.delete(recipeNodes).where(eq(recipeNodes.ownerId, ownerId));
-
 	// Simple Omelette — root node (parentId = null).
 	const simpleNodeId = uuidv4();
 	await db.insert(recipeNodes).values({

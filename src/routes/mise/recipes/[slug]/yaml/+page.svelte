@@ -23,7 +23,7 @@
 		};
 	});
 
-	const projected = $derived(node ? projectNodeYaml(node) : null);
+	const projected = $derived(node ? projectNodeYaml(node, data.ingredientNames) : null);
 </script>
 
 <svelte:head>
