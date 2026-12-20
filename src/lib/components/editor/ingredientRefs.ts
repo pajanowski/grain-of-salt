@@ -20,13 +20,20 @@ import { RangeSetBuilder, StateField, type Extension } from '@codemirror/state';
  *
  * Typing `#` opens an autocomplete over every ingredient of the
  * *materialized* recipe — including rows the current node merely
- * inherits, not just rows its own changes mention. `#` beats a backtick
- * trigger for mobile keyboards. Accepting a completion replaces the typed
- * `#<filter>` with the backing `#<id>`, which the mask immediately
- * renders as `` `Name` ``. The filter matches leading letters only —
- * ingredient names are short, and letter-only filters cannot re-trigger
- * on the uuid text of an already-inserted ref.
+ * inherits, not just rows its own changes mention. Options are labeled
+ * with the ingredient's name, amount and unit (never the id). `#` beats
+ * a backtick trigger for mobile keyboards. Accepting a completion
+ * replaces the typed `#<filter>` with the backing `#<id>`, which the
+ * mask immediately renders as `` `Name` ``. The filter matches leading
+ * letters only — ingredient names are short, and letter-only filters
+ * cannot re-trigger on the uuid text of an already-inserted ref.
  */
+
+export interface IngredientOption {
+	name: string;
+	amount: number;
+	unit: string;
+}
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
@@ -48,21 +55,21 @@ class IngredientRefWidget extends WidgetType {
 	}
 }
 
-function refDecorations(docText: string, names: Record<string, string>): DecorationSet {
+function refDecorations(docText: string, ingredients: Record<string, IngredientOption>): DecorationSet {
 	const builder = new RangeSetBuilder<Decoration>();
 	for (const match of docText.matchAll(UUID_RE)) {
-		const name = names[match[0].toLowerCase()];
-		if (!name) continue; // unknown id: keep the raw form visible
+		const ingredient = ingredients[match[0].toLowerCase()];
+		if (!ingredient) continue; // unknown id: keep the raw form visible
+		const name = ingredient.name;
 		const start = match.index;
 		builder.add(start, start + match[0].length, Decoration.replace({ widget: new IngredientRefWidget(name) }));
 	}
 	return builder.finish();
 }
 
-function ingredientCompletionSource(names: Record<string, string>) {
-	const options: Completion[] = Object.entries(names).map(([id, name]) => ({
-		label: name,
-		detail: '#' + id,
+function ingredientCompletionSource(ingredients: Record<string, IngredientOption>) {
+	const options: Completion[] = Object.entries(ingredients).map(([id, ingredient]) => ({
+		label: optionLabel(ingredient),
 		type: 'variable',
 		apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
 			// The completion range starts just after the typed `#`; replace
@@ -78,12 +85,18 @@ function ingredientCompletionSource(names: Record<string, string>) {
 	};
 }
 
-export function ingredientRefs(names: Record<string, string>): Extension {
-	if (Object.keys(names).length === 0) return [];
+/** `Eggs (3)` / `Butter (1 tbsp)` — the id never appears in the popup. */
+function optionLabel(ingredient: IngredientOption): string {
+	const quantity = ingredient.unit ? `${ingredient.amount} ${ingredient.unit}` : `${ingredient.amount}`;
+	return `${ingredient.name} (${quantity})`;
+}
+
+export function ingredientRefs(ingredients: Record<string, IngredientOption>): Extension {
+	if (Object.keys(ingredients).length === 0) return [];
 
 	const refDecorationField = StateField.define<DecorationSet>({
-		create: (state) => refDecorations(state.doc.toString(), names),
-		update: (value, tr) => (tr.docChanged ? refDecorations(tr.state.doc.toString(), names) : value)
+		create: (state) => refDecorations(state.doc.toString(), ingredients),
+		update: (value, tr) => (tr.docChanged ? refDecorations(tr.state.doc.toString(), ingredients) : value)
 	});
 
 	const openRefCompletion = keymap.of([
@@ -104,6 +117,6 @@ export function ingredientRefs(names: Record<string, string>): Extension {
 		EditorView.decorations.from(refDecorationField),
 		EditorView.atomicRanges.of((view) => view.state.field(refDecorationField)),
 		openRefCompletion,
-		autocompletion({ override: [ingredientCompletionSource(names)], activateOnTyping: true })
+		autocompletion({ override: [ingredientCompletionSource(ingredients)], activateOnTyping: true })
 	];
 }

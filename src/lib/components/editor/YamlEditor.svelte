@@ -1,22 +1,23 @@
 <script lang="ts">
 	import type { EditorView } from '@codemirror/view';
 	import type { ProtectedRange } from '$lib/obj/yamlProjection';
+	import type { IngredientOption } from './ingredientRefs';
 
 	interface Props {
 		yamlText: string;
 		protectedRanges: ProtectedRange[];
 		/** All ingredients of the materialized recipe, by row id — drives the ref mask and autocomplete. */
-		ingredientNames: Record<string, string>;
+		ingredients: Record<string, IngredientOption>;
 	}
 
-	let { yamlText, protectedRanges, ingredientNames }: Props = $props();
+	let { yamlText, protectedRanges, ingredients }: Props = $props();
 
 	let host = $state<HTMLDivElement>();
 
 	$effect(() => {
 		const text = yamlText;
 		const ranges = protectedRanges;
-		const names = ingredientNames;
+		const ingredientMap = ingredients;
 		let view: EditorView | undefined;
 		let cancelled = false;
 
@@ -47,7 +48,7 @@
 					yaml(),
 					EV.lineWrapping,
 					protectIdRanges(ranges),
-					ingredientRefs(names),
+					ingredientRefs(ingredientMap),
 					EV.decorations.of(RangeSet.of(decorations, true)),
 					EV.theme({
 						'&': { fontSize: '13px', background: 'transparent' },

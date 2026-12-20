@@ -42,7 +42,7 @@
 		<YamlEditor
 			yamlText={projected.yamlText}
 			protectedRanges={projected.protectedRanges}
-			ingredientNames={data.ingredientNames}
+			ingredients={data.ingredients}
 		/>
 	{:else}
 		<p class="text-sm text-stone-400">Loading…</p>
