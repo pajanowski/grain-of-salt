@@ -21,6 +21,10 @@ import type { RecipeNode } from './RecipeNode.svelte';
  * treat `''` as "unset" for these fields (notably `parent_id` and
  * `target_id`, whose real value is null, and `imagePaths`, whose real
  * unset value is null per the replay contract).
+ *
+ * Direction bodies keep their raw `#<ingredient-uuid>` references — the
+ * editor masks them as `` `Name` `` via replace decorations, so the
+ * buffer text stays the canonical `#id` form.
  */
 
 /** Keys whose values are stable identifiers. Their values get locked in the editor. */
@@ -36,34 +40,9 @@ export interface NodeProjection {
 	protectedRanges: ProtectedRange[];
 }
 
-export function projectNodeYaml(node: RecipeNode, ingredientNames?: Record<string, string>): NodeProjection {
-	const text = toProjection(node);
-	if (ingredientNames) resolveRefs(text, ingredientNames);
-	const yamlText = stringify(text, { indent: 2, lineWidth: 0, singleQuote: true });
+export function projectNodeYaml(node: RecipeNode): NodeProjection {
+	const yamlText = stringify(toProjection(node), { indent: 2, lineWidth: 0, singleQuote: true });
 	return { yamlText, protectedRanges: findIdRanges(yamlText) };
-}
-
-const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
-
-/**
- * Direction bodies reference ingredients as `#<uuid>`. Denote the target
- * with a Scala-style interpolated name — `` #`Eggs` `` — so the ref stays
- * readable; unknown ids keep their raw form.
- */
-function resolveRefs(node: Record<string, unknown>, ingredientNames: Record<string, string>): void {
-	const rename = (body: unknown): unknown => {
-		if (typeof body !== 'string') return body;
-		return body.replace(new RegExp('#(' + UUID_RE.source + ')', 'gi'), (m, id) => {
-			const name = ingredientNames[id.toLowerCase()];
-			return name ? `#\`${name}\`` : m;
-		});
-	};
-	const changes = node.direction_changes as Array<{ body?: Record<string, unknown> }> | undefined;
-	if (Array.isArray(changes)) {
-		for (const change of changes) {
-			if (change.body) change.body.body = rename(change.body.body);
-		}
-	}
 }
 
 function toProjection(node: RecipeNode) {

@@ -29,6 +29,7 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/lang-yaml": "^6.1.4",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",

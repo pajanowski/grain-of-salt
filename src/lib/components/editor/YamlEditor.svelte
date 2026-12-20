@@ -5,26 +5,30 @@
 	interface Props {
 		yamlText: string;
 		protectedRanges: ProtectedRange[];
+		/** All ingredients of the materialized recipe, by row id — drives the ref mask and autocomplete. */
+		ingredientNames: Record<string, string>;
 	}
 
-	let { yamlText, protectedRanges }: Props = $props();
+	let { yamlText, protectedRanges, ingredientNames }: Props = $props();
 
 	let host = $state<HTMLDivElement>();
 
 	$effect(() => {
 		const text = yamlText;
 		const ranges = protectedRanges;
+		const names = ingredientNames;
 		let view: EditorView | undefined;
 		let cancelled = false;
 
 		void (async () => {
-			const [{ basicSetup }, { yaml }, { RangeSet }, { Decoration, EditorView: EV }, { protectIdRanges }] =
+			const [{ basicSetup }, { yaml }, { RangeSet }, { Decoration, EditorView: EV }, { protectIdRanges }, { ingredientRefs }] =
 				await Promise.all([
 					import('codemirror'),
 					import('@codemirror/lang-yaml'),
 					import('@codemirror/state'),
 					import('@codemirror/view'),
-					import('./protectIds')
+					import('./protectIds'),
+					import('./ingredientRefs')
 				]);
 			if (cancelled || !host) return;
 
@@ -43,6 +47,7 @@
 					yaml(),
 					EV.lineWrapping,
 					protectIdRanges(ranges),
+					ingredientRefs(names),
 					EV.decorations.of(RangeSet.of(decorations, true)),
 					EV.theme({
 						'&': { fontSize: '13px', background: 'transparent' },
@@ -50,6 +55,12 @@
 							color: '#a8a29e',
 							background: 'rgba(120, 113, 108, 0.1)',
 							borderRadius: '3px'
+						},
+						'.cm-ingredient-ref': {
+							color: '#92400e',
+							background: 'rgba(245, 158, 11, 0.14)',
+							borderRadius: '3px',
+							padding: '0 1px'
 						}
 					})
 				]

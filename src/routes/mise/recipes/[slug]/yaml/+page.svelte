@@ -23,7 +23,7 @@
 		};
 	});
 
-	const projected = $derived(node ? projectNodeYaml(node, data.ingredientNames) : null);
+	const projected = $derived(node ? projectNodeYaml(node) : null);
 </script>
 
 <svelte:head>
@@ -39,7 +39,11 @@
 	</div>
 
 	{#if projected}
-		<YamlEditor yamlText={projected.yamlText} protectedRanges={projected.protectedRanges} />
+		<YamlEditor
+			yamlText={projected.yamlText}
+			protectedRanges={projected.protectedRanges}
+			ingredientNames={data.ingredientNames}
+		/>
 	{:else}
 		<p class="text-sm text-stone-400">Loading…</p>
 	{/if}
