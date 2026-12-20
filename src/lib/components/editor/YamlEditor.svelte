@@ -8,9 +8,11 @@
 		protectedRanges: ProtectedRange[];
 		/** All ingredients of the materialized recipe, by row id — drives the ref mask and autocomplete. */
 		ingredients: Record<string, IngredientOption>;
+		/** Fired whenever the buffer text changes (used for draft autosave + dirty tracking). */
+		onDocChange?: (text: string) => void;
 	}
 
-	let { yamlText, protectedRanges, ingredients }: Props = $props();
+	let { yamlText, protectedRanges, ingredients, onDocChange }: Props = $props();
 
 	let host = $state<HTMLDivElement>();
 
@@ -49,6 +51,11 @@
 					EV.lineWrapping,
 					protectIdRanges(ranges),
 					ingredientRefs(ingredientMap),
+					// Read onDocChange after the awaits: it stays untracked, so a
+					// new handler identity from the parent never recreates the view.
+					EV.updateListener.of((u) => {
+						if (u.docChanged) onDocChange?.(u.state.doc.toString());
+					}),
 					EV.decorations.of(RangeSet.of(decorations, true)),
 					EV.theme({
 						'&': { fontSize: '13px', background: 'transparent' },

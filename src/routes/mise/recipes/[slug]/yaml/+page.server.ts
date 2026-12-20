@@ -14,9 +14,12 @@ import { getRecipeNodesByRecipeIdV2, applyNodes } from '$lib/server/bo/recipenod
  * the server only reports the flag (refs render raw there).
  */
 export const load: PageServerLoad = async (event) => {
+	// Same tag the recipe page uses, so saving from the text editor
+	// refreshes both views with one invalidate().
+	event.depends('app:recipe');
 	await requireUser(event);
 	const demoMode = event.locals.demoMode === true;
-	if (demoMode) return { demoMode, currentNode: null, ingredients: {} };
+	if (demoMode) return { demoMode, currentNode: null, ingredients: {}, directionIds: [] };
 
 	const chain = await getRecipeNodesByRecipeIdV2(event.params.slug);
 	if (chain.length === 0) throw error(404, 'Recipe not found');
@@ -27,7 +30,8 @@ export const load: PageServerLoad = async (event) => {
 	const ingredients = Object.fromEntries(
 		state.ingredients.map((i) => [i.id, { name: i.name, amount: i.amount, unit: i.unit }])
 	);
+	const directionIds = state.directions.map((d) => d.id);
 
 	// The current node is the tip of the chain.
-	return { demoMode, currentNode: history[history.length - 1], ingredients };
+	return { demoMode, currentNode: history[history.length - 1], ingredients, directionIds };
 };
