@@ -185,7 +185,6 @@
 	{#if projected}
 		<YamlEditor
 			yamlText={bufferText}
-			protectedRanges={projected.protectedRanges}
 			ingredients={data.ingredients}
 			onDocChange={(text) => (editorText = text)}
 		/>

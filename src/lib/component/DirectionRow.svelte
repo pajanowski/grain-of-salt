@@ -490,7 +490,14 @@ let {
 		<form
 			class="flex flex-col gap-2 flex-1 rounded border border-stone-200 bg-stone-50 p-3"
 			onkeydown={(e) => {
-				if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+				// Plain Enter saves the row. In the body textarea Shift+Enter
+				// inserts a newline; plain Enter commits. While the
+				// ingredient picker dropdown is open it consumes Enter in
+				// the capture phase, so this handler never sees it.
+				if (e.key === 'Enter' && !e.shiftKey) {
+					e.preventDefault();
+					doEdit();
+				} else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
 					e.preventDefault();
 					doEdit();
 				}

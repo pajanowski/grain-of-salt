@@ -245,7 +245,13 @@
 			class="flex flex-col gap-2 flex-1 rounded border border-stone-200 bg-stone-50 p-3"
 			data-editing-ingredient
 			onkeydown={(e) => {
-				if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+				// Plain Enter saves the row (same as the form's Save button);
+				// Shift+Enter keeps the default so the note textarea can
+				// still take a newline.
+				if (e.key === 'Enter' && !e.shiftKey) {
+					e.preventDefault();
+					doEdit();
+				} else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
 					e.preventDefault();
 					doEdit();
 				}

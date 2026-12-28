@@ -9,9 +9,9 @@ export default defineConfig({
 		// Allow requests from inside the Playwright Docker container (which
 		// reaches the host's preview server via host.docker.internal) and
 		// from any local interface during dev.
-		allowedHosts: ['host.docker.internal', 'localhost', '127.0.0.1']
+		allowedHosts: ['host.docker.internal', 'localhost', '127.0.0.1', 'basement-server']
 	},
 	preview: {
-		allowedHosts: ['host.docker.internal', 'localhost', '127.0.0.1']
+		allowedHosts: ['host.docker.internal', 'localhost', '127.0.0.1', 'basement-server']
 	}
 });

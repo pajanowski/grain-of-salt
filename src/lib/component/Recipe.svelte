@@ -850,10 +850,20 @@
 	let showRenameModal = $state(false);
 	let renameName = $state('');
 	let renameBusy = $state(false);
+	/** Inline rename directly in the header (click the recipe name). */
+	let editingName = $state(false);
+	let renameInputRef = $state<HTMLInputElement | null>(null);
 
 	function openRename() {
 		renameName = recipe.name;
 		showRenameModal = true;
+	}
+
+	function openInlineRename() {
+		if (!isOwner) return;
+		renameName = recipe.name;
+		editingName = true;
+		requestAnimationFrame(() => renameInputRef?.focus());
 	}
 
 	async function confirmRename() {
@@ -862,13 +872,22 @@
 		renameBusy = true;
 		try {
 			await renameRecipe(rootNodeId, trimmed);
+			// 'app:recipe-tree' refreshes the sidebar; 'app:recipe' re-runs
+			// this page's load so the header shows the new name.
 			await invalidate('app:recipe-tree');
+			await invalidate('app:recipe');
 			showRenameModal = false;
 		} catch (e) {
 			alert(`Rename failed: ${errorMessage(e)}`);
 		} finally {
 			renameBusy = false;
 		}
+	}
+
+	function closeInlineRename() {
+		editingName = false;
+		const trimmed = renameName.trim();
+		if (trimmed && trimmed !== recipe.name) confirmRename();
 	}
 
 	// --- Node-level description + note (node metadata, not per-change) ---
@@ -1084,7 +1103,38 @@
 						/>
 					</svg>
 				</button>
-				<span>{recipe.name}</span>
+				{#if editingName}
+					<input
+						bind:this={renameInputRef}
+						class="min-w-0 flex-1 rounded border border-amber-400 bg-amber-50 px-1 py-0 text-2xl font-bold outline-none"
+						bind:value={renameName}
+						onkeydown={(e) => {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								closeInlineRename();
+								renameInputRef?.blur();
+							} else if (e.key === 'Escape') {
+								editingName = false;
+							}
+						}}
+						onblur={() => {
+							// Escape already flipped editingName off — don't commit.
+							if (editingName) closeInlineRename();
+						}}
+						aria-label="Recipe name"
+						data-testid="recipe-name-input"
+					/>
+				{:else}
+					<button
+						type="button"
+						class="cursor-text truncate rounded px-0.5 text-left hover:bg-stone-100"
+						onclick={openInlineRename}
+						title="Click to rename"
+						data-testid="recipe-name"
+					>
+						{recipe.name}
+					</button>
+				{/if}
 			</h1>
 			{#if data.currentNode.author}
 				<p class="text-sm text-stone-500">by {data.currentNode.author}</p>
@@ -1289,7 +1339,13 @@
 						doAddIngredient();
 					}}
 					onkeydown={(e) => {
-						if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+						if (e.key === 'Enter' && !e.shiftKey) {
+							// Plain Enter creates the row (shell body: whatever is
+							// typed so far, e.g. name only). Shift+Enter keeps the
+							// default (newline in the note textarea).
+							e.preventDefault();
+							doAddIngredient();
+						} else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
 							e.preventDefault();
 							doAddIngredient();
 						}
@@ -1429,7 +1485,15 @@
 						doAddDirection();
 					}}
 					onkeydown={(e) => {
-						if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+						// Skip while the ingredient picker dropdown is open — its
+						// document-level capture handles Enter (pick or close).
+						if (addDirectionPickerOpen) return;
+						if (e.key === 'Enter' && !e.shiftKey) {
+							// Plain Enter creates the direction change (shell body).
+							// Shift+Enter inserts a newline for multi-step bodies.
+							e.preventDefault();
+							doAddDirection();
+						} else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
 							e.preventDefault();
 							doAddDirection();
 						}

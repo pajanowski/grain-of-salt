@@ -3,10 +3,13 @@ import {
 	startCompletion,
 	type Completion,
 	type CompletionContext,
-	type CompletionResult
+	type CompletionResult,
+	type CompletionSource
 } from '@codemirror/autocomplete';
 import { keymap, Decoration, WidgetType, EditorView, type DecorationSet } from '@codemirror/view';
 import { RangeSetBuilder, StateField, type Extension } from '@codemirror/state';
+import { parseDocument, isMap, isScalar, isSeq } from 'yaml';
+import { parseAmount } from '$lib/parseAmount';
 
 /**
  * Ingredient references inside direction bodies.
@@ -38,18 +41,18 @@ export interface IngredientOption {
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 class IngredientRefWidget extends WidgetType {
-	constructor(readonly name: string) {
+	constructor(readonly label: string) {
 		super();
 	}
 
 	override eq(other: IngredientRefWidget): boolean {
-		return other.name === this.name;
+		return other.label === this.label;
 	}
 
 	override toDOM(): HTMLElement {
 		const span = document.createElement('span');
 		span.className = 'cm-ingredient-ref';
-		span.textContent = '`' + this.name + '`';
+		span.textContent = '`' + this.label + '`';
 		span.title = 'Ingredient reference';
 		return span;
 	}
@@ -60,29 +63,66 @@ function refDecorations(docText: string, ingredients: Record<string, IngredientO
 	for (const match of docText.matchAll(UUID_RE)) {
 		const ingredient = ingredients[match[0].toLowerCase()];
 		if (!ingredient) continue; // unknown id: keep the raw form visible
-		const name = ingredient.name;
 		const start = match.index;
-		builder.add(start, start + match[0].length, Decoration.replace({ widget: new IngredientRefWidget(name) }));
+		builder.add(start, start + match[0].length, Decoration.replace({ widget: new IngredientRefWidget(optionLabel(ingredient)) }));
 	}
 	return builder.finish();
 }
 
-function ingredientCompletionSource(ingredients: Record<string, IngredientOption>) {
-	const options: Completion[] = Object.entries(ingredients).map(([id, ingredient]) => ({
-		label: optionLabel(ingredient),
-		type: 'variable',
-		apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
-			// The completion range starts just after the typed `#`; replace
-			// the whole `#<filter>` with the canonical `#<id>`.
-			view.dispatch({ changes: { from: from - 1, to, insert: '#' + id } });
-		}
-	}));
-
+function ingredientCompletionSource(ingredients: () => Record<string, IngredientOption>) {
 	return (context: CompletionContext): CompletionResult | null => {
 		const before = context.matchBefore(/#[a-zA-Z]*/);
 		if (!before || before.from === before.to) return null;
+		// Rebuilt per keystroke: options include rows added in the
+		// buffer since load (a fresh add-change body is a valid ref
+		// target on a new node with no materialized rows yet).
+		const options: Completion[] = Object.entries(ingredients()).map(([id, ingredient]) => ({
+			label: optionLabel(ingredient),
+			type: 'variable',
+			apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
+				// The completion range starts just after the typed `#`; replace
+				// the whole `#<filter>` with the canonical `#<id>`.
+				view.dispatch({ changes: { from: from - 1, to, insert: '#' + id } });
+			}
+		}));
 		return { from: before.from + 1, options, validFor: /^[a-zA-Z]*$/ };
 	};
+}
+
+/**
+ * Ingredient rows declared by `add` changes in the buffer itself:
+ * `{ body.id -> { name, amount, unit } }`. Lets directions reference
+ * ingredients that only exist as unsaved change ops (e.g. on a brand
+ * new node, where the materialized recipe has no rows yet). Broken or
+ * partial YAML yields an empty map — refs just stay raw.
+ */
+export function parseBufferIngredientOptions(text: string): Record<string, IngredientOption> {
+	const options: Record<string, IngredientOption> = {};
+	try {
+		const items = parseDocument(text).contents;
+		if (!isMap(items)) return options;
+		const changes = items.get('ingredient_changes');
+		if (!isSeq(changes)) return options;
+		for (const item of changes.items) {
+			if (!isMap(item)) continue;
+			const body = item.get('body');
+			if (!isMap(body)) continue;
+			// YAMLMap.get resolves scalars to raw values (string | null |
+			// undefined), so no Scalar-node checks here — just coerce.
+			const raw = (key: string): string => {
+				const v = body.get(key);
+				return v === null || v === undefined ? '' : String(v);
+			};
+			const id = raw('id').trim();
+			const name = raw('name').trim();
+			if (!id || !name) continue;
+			const parsed = parseAmount(raw('amount'));
+			options[id] = { name, amount: parsed.value ?? 0, unit: raw('unit') };
+		}
+	} catch {
+		return options;
+	}
+	return options;
 }
 
 /** `Eggs (3)` / `Butter (1 tbsp)` — the id never appears in the popup. */
@@ -91,12 +131,29 @@ function optionLabel(ingredient: IngredientOption): string {
 	return `${ingredient.name} (${quantity})`;
 }
 
-export function ingredientRefs(ingredients: Record<string, IngredientOption>): Extension {
-	if (Object.keys(ingredients).length === 0) return [];
+export function ingredientRefs(
+	ingredients: Record<string, IngredientOption>,
+	extraSources: CompletionSource[] = [],
+	bufferOptions?: (text: string) => Record<string, IngredientOption>
+): Extension {
+	// The live buffer text, kept current by the decoration field so the
+	// completion source can merge in rows declared by unsaved changes.
+	let currentText = '';
+	const merged = (): Record<string, IngredientOption> =>
+		bufferOptions && currentText ? { ...ingredients, ...bufferOptions(currentText) } : ingredients;
 
 	const refDecorationField = StateField.define<DecorationSet>({
-		create: (state) => refDecorations(state.doc.toString(), ingredients),
-		update: (value, tr) => (tr.docChanged ? refDecorations(tr.state.doc.toString(), ingredients) : value)
+		create: (state) => {
+			currentText = state.doc.toString();
+			return refDecorations(currentText, merged());
+		},
+		update: (value, tr) => {
+			if (!tr.docChanged) return value;
+			// tr.state is the PRE-transaction state — reading it here
+			// lags one keystroke behind.
+			currentText = tr.newDoc.toString();
+			return refDecorations(currentText, merged());
+		}
 	});
 
 	const openRefCompletion = keymap.of([
@@ -117,6 +174,13 @@ export function ingredientRefs(ingredients: Record<string, IngredientOption>): E
 		EditorView.decorations.from(refDecorationField),
 		EditorView.atomicRanges.of((view) => view.state.field(refDecorationField)),
 		openRefCompletion,
-		autocompletion({ override: [ingredientCompletionSource(ingredients)], activateOnTyping: true })
+		// One autocompletion config for the whole editor: a second
+		// autocompletion({override}) anywhere else throws a config merge
+		// conflict, so extra sources (the changes-list shell suggestion)
+		// ride along here.
+		autocompletion({
+			override: [ingredientCompletionSource(merged), ...extraSources],
+			activateOnTyping: true
+		})
 	];
 }

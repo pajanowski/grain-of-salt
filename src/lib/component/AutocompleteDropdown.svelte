@@ -131,11 +131,19 @@ Autocomplete unit more accessible.
 				return;
 			}
 			if (e.key === 'Enter') {
+				// Consume Enter either way: the dropdown owns this keystroke.
+				// Letting it bubble made enclosing forms submit on the same
+				// press (e.g. the add-direction form created a row while the
+				// user only meant to dismiss the picker).
+				e.preventDefault();
+				e.stopPropagation();
 				if (highlightedIndex >= 0 && highlightedIndex < items.length) {
-					e.preventDefault();
-					e.stopPropagation();
 					selectIndex(highlightedIndex);
-				} else if (highlightedIndex === -1) {
+				} else if (items.length > 0) {
+					// Nothing highlighted yet: Enter picks the first match
+					// (the common "type #, hit Enter" flow).
+					selectIndex(0);
+				} else {
 					onClose();
 				}
 				return;
@@ -148,18 +156,6 @@ Autocomplete unit more accessible.
 		};
 	});
 
-	// Reset highlight when the dropdown opens or the item set changes
-	// shape.
-	// $effect(() => {
-	// 	if (!open) {
-	// 		highlightedIndex = -1;
-	// 	} else if (highlightedIndex < 0 && items.length > 0) {
-	// 		// Open focused on the first option, like a native listbox.
-	// 		highlightedIndex = 0;
-	// 	} else if (highlightedIndex >= items.length) {
-	// 		highlightedIndex = items.length > 0 ? 0 : -1;
-	// 	}
-	// });
 
 	let dropdownEl = $state<HTMLDivElement | null>(null);
 	// null while closed; set after the listbox mounts so the height is real.

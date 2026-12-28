@@ -92,28 +92,57 @@ function mapNulls<T extends Record<string, unknown>>(body: T): T {
  * between the quotes nor delete them.
  */
 function findIdRanges(text: string): ProtectedRange[] {
-	const doc = parseDocument(text);
+	return walkIdRanges(parseDocument(text).contents, 'projection');
+}
+
+/**
+ * Editor-side variant: same walk, but `target_id` is only locked on
+ * `change_type: add` items. For edit/remove/substitute the buffer's
+ * target_id stays editable (a new op must name its target row; the
+ * save pipeline ignores it on ops that already exist).
+ */
+export function computeProtectedIdRanges(text: string): ProtectedRange[] {
+	return walkIdRanges(parseDocument(text).contents, 'editor');
+}
+
+function walkIdRanges(
+	node: unknown,
+	mode: 'projection' | 'editor'
+): ProtectedRange[] {
 	const ranges: ProtectedRange[] = [];
 
-	const walk = (node: unknown): void => {
-		if (isMap(node)) {
-			for (const pair of node.items) {
-				if (
-					isScalar(pair.key) &&
-					ID_KEYS[String(pair.key.value)] &&
-					isScalar(pair.value) &&
-					typeof pair.value.value === 'string'
-				) {
+	if (isMap(node)) {
+		// In the editor, a change item's `target_id` is locked only when
+		// its own `change_type` is `add`. Nested bodies and the root map
+		// carry no change_type, so their `id` fields stay always locked.
+		const itemIsAdd =
+			mode === 'editor' &&
+			node.items.some(
+				(p) =>
+					isScalar(p.key) &&
+					String(p.key.value) === 'change_type' &&
+					isScalar(p.value) &&
+					p.value.value === 'add'
+			);
+		for (const pair of node.items) {
+			if (
+				isScalar(pair.key) &&
+				ID_KEYS[String(pair.key.value)] &&
+				isScalar(pair.value) &&
+				typeof pair.value.value === 'string'
+			) {
+				const keyName = String(pair.key.value);
+				const lockIt = keyName !== 'target_id' || mode === 'projection' || itemIsAdd;
+				if (lockIt) {
 					const [from, to] = pair.value.range ?? [];
 					if (from !== undefined && to !== undefined) ranges.push({ from, to });
 				}
-				walk(pair.value);
 			}
-		} else if (isSeq(node)) {
-			for (const item of node.items) walk(item);
+			ranges.push(...walkIdRanges(pair.value, mode));
 		}
-	};
+	} else if (isSeq(node)) {
+		for (const item of node.items) ranges.push(...walkIdRanges(item, mode));
+	}
 
-	walk(doc.contents);
 	return ranges.sort((a, b) => a.from - b.from);
 }

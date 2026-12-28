@@ -5,7 +5,7 @@
 	import Home from '@lucide/svelte/icons/home';
 	import { api, createRecipe as apiCreateRecipe, errorMessage } from '$lib/api';
 	import { enhance } from '$app/forms';
-	import { afterNavigate, invalidateAll } from '$app/navigation';
+	import { afterNavigate, goto, invalidateAll } from '$app/navigation';
 	import { browser } from '$app/environment';
 	import { isDemoMode } from '$lib/demo-init';
 	import { resetDemoState } from '$lib/recipe-store.demo';
@@ -58,10 +58,12 @@
 	async function handleCreate() {
 		if (!newRecipeName.trim()) return;
 		try {
-			await apiCreateRecipe(newRecipeName.trim());
+			const { id } = await apiCreateRecipe(newRecipeName.trim());
 			newRecipeName = '';
 			createRecipe = false;
 			await invalidateAll();
+			// Land on the new recipe's editor page.
+			await goto(`/mise/recipes/${id}`);
 		} catch (e) {
 			alert(`Create failed: ${errorMessage(e)}`);
 		}

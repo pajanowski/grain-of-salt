@@ -1,46 +1,46 @@
 <script lang="ts">
+	import { StateField, RangeSet } from '@codemirror/state';
 	import type { EditorView } from '@codemirror/view';
 	import type { ProtectedRange } from '$lib/obj/yamlProjection';
 	import type { IngredientOption } from './ingredientRefs';
 
 	interface Props {
 		yamlText: string;
-		protectedRanges: ProtectedRange[];
 		/** All ingredients of the materialized recipe, by row id — drives the ref mask and autocomplete. */
 		ingredients: Record<string, IngredientOption>;
 		/** Fired whenever the buffer text changes (used for draft autosave + dirty tracking). */
 		onDocChange?: (text: string) => void;
 	}
 
-	let { yamlText, protectedRanges, ingredients, onDocChange }: Props = $props();
+	let { yamlText, ingredients, onDocChange }: Props = $props();
 
 	let host = $state<HTMLDivElement>();
 
 	$effect(() => {
 		const text = yamlText;
-		const ranges = protectedRanges;
 		const ingredientMap = ingredients;
 		let view: EditorView | undefined;
 		let cancelled = false;
 
 		void (async () => {
-			const [{ basicSetup }, { yaml }, { RangeSet }, { Decoration, EditorView: EV }, { protectIdRanges }, { ingredientRefs }] =
+			const [{ basicSetup }, { yaml }, { EditorView: EV }, { dynamicProtectIdRanges }, { ingredientRefs, parseBufferIngredientOptions }, { changesShellSource, shellCompletionHint }, { computeProtectedIdRanges }] =
 				await Promise.all([
 					import('codemirror'),
 					import('@codemirror/lang-yaml'),
-					import('@codemirror/state'),
 					import('@codemirror/view'),
 					import('./protectIds'),
-					import('./ingredientRefs')
+					import('./ingredientRefs'),
+					import('./changesListEnter'),
+					import('$lib/obj/yamlProjection')
 				]);
 			if (cancelled || !host) return;
 
-			const decorations = ranges.map((r) =>
-				Decoration.mark({
-					class: 'cm-protected-id',
-					attributes: { title: 'Stable identifier — read-only' }
-				}).range(r.from, r.to)
-			);
+			// Id protection + the shaded mask recompute from the buffer on
+			// every transaction, so ids created by edits (the shell
+			// autocomplete inserts `change_id: ''`, `body.id: ''`…) lock
+			// and mask the moment they exist, and `target_id` locks only
+			// on `change_type: add` — the rule lives in
+			// computeProtectedIdRanges.
 
 			view = new EV({
 				doc: text,
@@ -49,14 +49,26 @@
 					basicSetup,
 					yaml(),
 					EV.lineWrapping,
-					protectIdRanges(ranges),
-					ingredientRefs(ingredientMap),
+					dynamicProtectIdRanges((text) => computeProtectedIdRanges(text)),
+					// The ingredient source and the changes-list shell source
+					// share ingredientRefs' single autocompletion override —
+					// a second autocompletion() config would throw a merge
+					// conflict.
+					// Buffer options: rows declared by unsaved add changes, so
+					// `#` refs work on a brand-new node whose materialized
+					// recipe has no rows yet.
+					ingredientRefs(ingredientMap, [changesShellSource()], parseBufferIngredientOptions),
+					// Auto-open the shell suggestion when the caret lands on a
+					// blank line inside a change list or on a `key: []` line.
+					EV.updateListener.of((u) => {
+						if (!u.selectionSet) return;
+						shellCompletionHint(u.view);
+					}),
 					// Read onDocChange after the awaits: it stays untracked, so a
 					// new handler identity from the parent never recreates the view.
 					EV.updateListener.of((u) => {
 						if (u.docChanged) onDocChange?.(u.state.doc.toString());
 					}),
-					EV.decorations.of(RangeSet.of(decorations, true)),
 					EV.theme({
 						'&': { fontSize: '13px', background: 'transparent' },
 						'.cm-protected-id': {
@@ -73,7 +85,9 @@
 					})
 				]
 			});
-		})();
+		})().catch((err: unknown) =>
+			console.error('YAML editor failed to initialize', err instanceof Error ? err.message : JSON.stringify(err))
+		);
 
 		return () => {
 			cancelled = true;
