@@ -19,7 +19,8 @@ export const load: PageServerLoad = async (event) => {
 	event.depends('app:recipe');
 	await requireUser(event);
 	const demoMode = event.locals.demoMode === true;
-	if (demoMode) return { demoMode, currentNode: null, ingredients: {}, directionIds: [] };
+	if (demoMode)
+		return { demoMode, currentNode: null, ingredients: {}, directionIds: [], directions: {} };
 
 	const chain = await getRecipeNodesByRecipeIdV2(event.params.slug);
 	if (chain.length === 0) throw error(404, 'Recipe not found');
@@ -31,7 +32,12 @@ export const load: PageServerLoad = async (event) => {
 		state.ingredients.map((i) => [i.id, { name: i.name, amount: i.amount, unit: i.unit }])
 	);
 	const directionIds = state.directions.map((d) => d.id);
+	// Full direction rows for the fork-targeting suggestions (Edit/Remove
+	// ops prefill the body with the row's current text).
+	const directions = Object.fromEntries(
+		state.directions.map((d) => [d.id, { body: d.body, note: d.note ?? null }])
+	);
 
 	// The current node is the tip of the chain.
-	return { demoMode, currentNode: history[history.length - 1], ingredients, directionIds };
+	return { demoMode, currentNode: history[history.length - 1], ingredients, directionIds, directions };
 };

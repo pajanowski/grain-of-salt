@@ -2,28 +2,34 @@
 	import { StateField, RangeSet } from '@codemirror/state';
 	import type { EditorView } from '@codemirror/view';
 	import type { ProtectedRange } from '$lib/obj/yamlProjection';
-	import type { IngredientOption } from './ingredientRefs';
+	import type { DirectionOption, IngredientOption } from './ingredientRefs';
 
 	interface Props {
 		yamlText: string;
 		/** All ingredients of the materialized recipe, by row id — drives the ref mask and autocomplete. */
 		ingredients: Record<string, IngredientOption>;
+		/** All directions of the materialized recipe, by row id — drives fork-targeting suggestions. */
+		directions: Record<string, DirectionOption>;
 		/** Fired whenever the buffer text changes (used for draft autosave + dirty tracking). */
 		onDocChange?: (text: string) => void;
 	}
 
-	let { yamlText, ingredients, onDocChange }: Props = $props();
+	let { yamlText, ingredients, directions, onDocChange }: Props = $props();
 
 	let host = $state<HTMLDivElement>();
 
 	$effect(() => {
 		const text = yamlText;
 		const ingredientMap = ingredients;
+		const directionMap = directions;
 		let view: EditorView | undefined;
 		let cancelled = false;
+		// Live buffer text for query-time deps (fork-targeting suggestions
+		// exclude rows this buffer already claims).
+		let liveText = text;
 
 		void (async () => {
-			const [{ basicSetup }, { yaml }, { EditorView: EV }, { dynamicProtectIdRanges }, { ingredientRefs, parseBufferIngredientOptions }, { changesShellSource, shellCompletionHint }, { computeProtectedIdRanges }] =
+			const [{ basicSetup }, { yaml }, { EditorView: EV }, { dynamicProtectIdRanges }, { ingredientRefs, parseBufferIngredientOptions, parseBufferRowUsage }, { changesShellSource, shellCompletionHint }, { computeProtectedIdRanges }] =
 				await Promise.all([
 					import('codemirror'),
 					import('@codemirror/lang-yaml'),
@@ -57,7 +63,11 @@
 					// Buffer options: rows declared by unsaved add changes, so
 					// `#` refs work on a brand-new node whose materialized
 					// recipe has no rows yet.
-					ingredientRefs(ingredientMap, [changesShellSource()], parseBufferIngredientOptions),
+					ingredientRefs(ingredientMap, [changesShellSource({
+						ingredients: () => ({ ...ingredientMap, ...parseBufferIngredientOptions(liveText) }),
+						directions: () => directionMap,
+						used: () => parseBufferRowUsage(liveText)
+					})], parseBufferIngredientOptions),
 					// Auto-open the shell suggestion when the caret lands on a
 					// blank line inside a change list or on a `key: []` line.
 					EV.updateListener.of((u) => {
@@ -67,7 +77,10 @@
 					// Read onDocChange after the awaits: it stays untracked, so a
 					// new handler identity from the parent never recreates the view.
 					EV.updateListener.of((u) => {
-						if (u.docChanged) onDocChange?.(u.state.doc.toString());
+						if (u.docChanged) {
+							liveText = u.state.doc.toString();
+							onDocChange?.(liveText);
+						}
 					}),
 					EV.theme({
 						'&': { fontSize: '13px', background: 'transparent' },

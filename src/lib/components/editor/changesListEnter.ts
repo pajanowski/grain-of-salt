@@ -1,5 +1,6 @@
 import type { EditorView } from '@codemirror/view';
 import { v4 as uuidv4 } from 'uuid';
+import type { DirectionOption, IngredientOption } from './ingredientRefs';
 import {
 	startCompletion,
 	type Completion,
@@ -11,9 +12,12 @@ import {
 /**
  * Shell autocomplete for the `ingredient_changes` /
  * `direction_changes` lists: a blank line inside either list suggests
- * an `add`-change skeleton the user fills in and saves.
+ * an `add`-change skeleton the user fills in and saves, plus — on a
+ * fork — Edit/Remove ops targeting inherited rows (target_id +
+ * change_type prefilled; the edit body carries the row's current
+ * values).
  *
- * The shell mirrors `projectChange`'s output shape exactly (same field
+ * The shells mirror `projectChange`'s output shape exactly (same field
  * order, same `''`-for-unset convention as `mapNulls`), so saving the
  * shell parses: empty `change_id` → a new change id, empty `body.id` →
  * a new row id, empty `change_type: add` + empty `target_id` → a fresh
@@ -102,14 +106,68 @@ function enclosingList(doc: EditorView['state']['doc'], line: { number: number }
 	return null;
 }
 
+const q = (s: string): string => "'" + s.replace(/'/g, "''") + "'";
+
+/** `edit` op targeting `rowId`, body prefilled with the row's current values. */
+function editIngredientOp(rowId: string, ing: IngredientOption): string {
+	return [
+		"  - change_id: ''",
+		'    change_type: edit',
+		`    target_id: ${q(rowId)}`,
+		"    note: ''",
+		'    body:',
+		`      id: ${q(rowId)}`,
+		`      name: ${q(ing.name)}`,
+		`      amount: ${ing.amount}`,
+		`      unit: ${q(ing.unit)}`
+	].join('\n');
+}
+
+/** `edit` op on a direction, body prefilled with its current text. */
+function editDirectionOp(rowId: string, dir: DirectionOption): string {
+	return [
+		"  - change_id: ''",
+		'    change_type: edit',
+		`    target_id: ${q(rowId)}`,
+		"    note: ''",
+		'    body:',
+		`      id: ${q(rowId)}`,
+		`      body: ${q(dir.body)}`
+	].join('\n');
+}
+
+/** `remove` op — no body (the save validator rejects one). */
+function removeOp(rowId: string): string {
+	return [
+		"  - change_id: ''",
+		'    change_type: remove',
+		`    target_id: ${q(rowId)}`,
+		"    note: ''"
+	].join('\n');
+}
+
+const truncate = (s: string, max = 32): string => (s.length > max ? s.slice(0, max - 1) + '…' : s);
+
 /**
- * Completion source for blank lines inside the change lists:
- * suggests an add-change shell. Installed alongside the ingredient
- * source inside ingredientRefs' single autocompletion override; the
- * YamlEditor also starts it when the caret lands on a blank line
- * inside either list (see `blankLineShellHint`).
+ * Completion source for blank lines inside the change lists. Offers
+ * an add-change shell first, then — on a fork — one Edit/Remove pair
+ * per inherited row the buffer doesn't claim yet:
+ *
+ *   add ingredient change
+ *   Edit Yeast          (edit op: target_id + body prefilled)
+ *   Remove Yeast        (remove op: target_id only)
+ *
+ * Installed alongside the ingredient source inside ingredientRefs'
+ * single autocompletion override; the YamlEditor also starts it when
+ * the caret lands on a blank line inside either list (see
+ * `blankLineShellHint`).
  */
-export function changesShellSource(): CompletionSource {
+export function changesShellSource(deps: {
+	ingredients: () => Record<string, IngredientOption>;
+	directions: () => Record<string, DirectionOption>;
+	/** Row ids already claimed by this buffer's own ops. */
+	used: () => Set<string>;
+}): CompletionSource {
 	const source = (context: CompletionContext): CompletionResult | null => {
 		const line = context.state.doc.lineAt(context.pos);
 		const enc = enclosingList(context.state.doc, line);
@@ -119,62 +177,118 @@ export function changesShellSource(): CompletionSource {
 		// BELOW the `[]` would be invalid YAML).
 		const onEmptyListLine = line.from === enc.keyLineFrom && enc.keyLineText.trimEnd().endsWith('[]');
 		if (!onEmptyListLine && line.text.trim().length > 0) return null;
-		const option: Completion = {
-			label: enc.key === 'ingredient_changes' ? 'add ingredient change' : 'add direction change',
-			detail: 'insert an add-change shell',
-			type: 'keyword',
-			// Zero-width result range (no query to filter against), but
-			// applying replaces the WHOLE line (blank case) or the `[]`
-			// placeholder — stray leading whitespace would corrupt the
-			// list indentation otherwise.
-			//
-			// change_id and the body id get a fresh uuid at apply time:
-			// refs in direction bodies target the body id, and a new node
-			// has no rows to reference until its add changes carry one.
-			// dynamicProtectIdRanges locks and masks them immediately.
-			apply: (view: EditorView, _completion: Completion, from: number) => {
-				const at = view.state.doc.lineAt(from);
-				const text = shellText(enc.key);
-				if (onEmptyListLine) {
-					const bracket = at.text.indexOf('[');
+
+		const isIngredientList = enc.key === 'ingredient_changes';
+		// Zero-width result range (no query to filter against), but
+		// applying replaces the WHOLE line (blank case) or the `[]`
+		// placeholder — stray leading whitespace would corrupt the list
+		// indentation otherwise.
+		const insertOp = (view: EditorView, from: number, text: string): void => {
+			const at = view.state.doc.lineAt(from);
+			if (onEmptyListLine) {
+				const bracket = at.text.indexOf('[');
+				view.dispatch({
+					changes: { from: at.from + bracket, to: at.to, insert: '\n' + text },
+					selection: { anchor: at.from + bracket + 1 + caretOffset(text) },
+					scrollIntoView: true
+				});
+				return;
+			}
+			// Blank line below the list's `key: []` placeholder: a block
+			// list item after a flow `[]` is invalid YAML, so the op must
+			// consume the `[]` as well. (The Enter-on-`[]`-then-suggestion
+			// path.)
+			const keyLine = view.state.doc.lineAt(enc.keyLineFrom);
+			if (keyLine.text.trimEnd().endsWith('[]')) {
+				let onlyBlankBetween = true;
+				for (let n = keyLine.number + 1; n < at.number; n++) {
+					if (view.state.doc.line(n).text.trim().length > 0) {
+						onlyBlankBetween = false;
+						break;
+					}
+				}
+				if (onlyBlankBetween) {
+					const insertAt = keyLine.from + keyLine.text.indexOf('[');
 					view.dispatch({
-						changes: { from: at.from + bracket, to: at.to, insert: '\n' + text },
-						selection: { anchor: at.from + bracket + 1 + caretOffset(text) },
+						changes: { from: insertAt, to: at.to, insert: '\n' + text },
+						selection: { anchor: insertAt + 1 + caretOffset(text) },
 						scrollIntoView: true
 					});
 					return;
 				}
-				// Blank line below the list's `key: []` placeholder: a
-				// block list item after a flow `[]` is invalid YAML, so
-				// the shell must consume the `[]` as well. (This is the
-				// Enter-on-`[]`-then-suggestion path.)
-				const keyLine = view.state.doc.lineAt(enc.keyLineFrom);
-				if (keyLine.text.trimEnd().endsWith('[]')) {
-					let onlyBlankBetween = true;
-					for (let n = keyLine.number + 1; n < at.number; n++) {
-						if (view.state.doc.line(n).text.trim().length > 0) {
-							onlyBlankBetween = false;
-							break;
-						}
+			}
+			view.dispatch({
+				changes: { from: at.from, to: at.to, insert: text },
+				selection: { anchor: at.from + caretOffset(text) },
+				scrollIntoView: true
+			});
+		};
+
+		const options: Completion[] = [];
+		options.push({
+			label: isIngredientList ? 'add ingredient change' : 'add direction change',
+			detail: 'insert an add-change shell',
+			type: 'keyword',
+			apply: (view: EditorView, _completion: Completion, from: number) => {
+				insertOp(view, from, shellText(enc.key));
+			}
+		});
+
+		// Fork targeting: one Edit/Remove pair per inherited row the
+		// buffer doesn't claim yet.
+		const used = deps.used();
+		const rows = isIngredientList
+			? Object.entries(deps.ingredients())
+			: Object.entries(deps.directions());
+		const sorted = rows.sort((a, b) => a[0].localeCompare(b[0]));
+		for (const [rowId, row] of sorted) {
+			if (used.has(rowId)) continue;
+			if (isIngredientList) {
+				const ing = row as IngredientOption;
+				options.push({
+					label: `Edit ${ing.name}`,
+					detail: 'edit this inherited ingredient',
+					type: 'keyword',
+					apply: (view: EditorView, _completion: Completion, from: number) => {
+						insertOp(view, from, editIngredientOp(rowId, ing));
 					}
-					if (onlyBlankBetween) {
-						const insertAt = keyLine.from + keyLine.text.indexOf('[');
-						view.dispatch({
-							changes: { from: insertAt, to: at.to, insert: '\n' + text },
-							selection: { anchor: insertAt + 1 + caretOffset(text) },
-							scrollIntoView: true
-						});
-						return;
+				});
+				options.push({
+					label: `Remove ${ing.name}`,
+					detail: 'remove this inherited ingredient',
+					type: 'keyword',
+					apply: (view: EditorView, _completion: Completion, from: number) => {
+						insertOp(view, from, removeOp(rowId));
 					}
-				}
-				view.dispatch({
-					changes: { from: at.from, to: at.to, insert: text },
-					selection: { anchor: at.from + caretOffset(text) },
-					scrollIntoView: true
+				});
+			} else {
+				const dir = row as DirectionOption;
+				// Direction bodies may carry #<rowId> refs — show the
+				// referenced ingredient's name in the label, like the mask.
+				const ingNames = deps.ingredients();
+				const pretty = dir.body.replace(/#([0-9a-f-]{8}-[0-9a-f-]{4}-[0-9a-f-]{4}-[0-9a-f-]{4}-[0-9a-f-]{12})/g, (m, id: string) =>
+					ingNames[id] ? ingNames[id].name : m
+				);
+				const label = truncate(pretty);
+				options.push({
+					label: `Edit ${label}`,
+					detail: 'edit this inherited direction',
+					type: 'keyword',
+					apply: (view: EditorView, _completion: Completion, from: number) => {
+						insertOp(view, from, editDirectionOp(rowId, dir));
+					}
+				});
+				options.push({
+					label: `Remove ${label}`,
+					detail: 'remove this inherited direction',
+					type: 'keyword',
+					apply: (view: EditorView, _completion: Completion, from: number) => {
+						insertOp(view, from, removeOp(rowId));
+					}
 				});
 			}
-		};
-		return { from: context.pos, options: [option] };
+		}
+		return { from: context.pos, options };
 	};
 	return source;
 }

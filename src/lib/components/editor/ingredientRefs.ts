@@ -38,6 +38,43 @@ export interface IngredientOption {
 	unit: string;
 }
 
+export interface DirectionOption {
+	body: string;
+	note: string | null;
+}
+
+/**
+ * Row ids this buffer already claims: body ids of add/edit ops and
+ * target_ids of edit/remove ops across BOTH change lists. Used to
+ * keep fork-targeting suggestions from offering a row twice (the save
+ * validator rejects duplicate row ids across non-remove ops).
+ */
+export function parseBufferRowUsage(text: string): Set<string> {
+	const used = new Set<string>();
+	try {
+		const items = parseDocument(text).contents;
+		if (!isMap(items)) return used;
+		const collect = (value: unknown): void => {
+			if (!isSeq(value)) return;
+			for (const item of value.items) {
+				if (!isMap(item)) continue;
+				const body = item.get('body');
+				const targetId = item.get('target_id');
+				if (typeof targetId === 'string' && targetId.trim()) used.add(targetId.trim());
+				if (isMap(body)) {
+					const bodyId = body.get('id');
+					if (typeof bodyId === 'string' && bodyId.trim()) used.add(bodyId.trim());
+				}
+			}
+		};
+		collect(items.get('ingredient_changes'));
+		collect(items.get('direction_changes'));
+	} catch {
+		return used;
+	}
+	return used;
+}
+
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 class IngredientRefWidget extends WidgetType {

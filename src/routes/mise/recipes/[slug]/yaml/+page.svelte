@@ -186,6 +186,7 @@
 		<YamlEditor
 			yamlText={bufferText}
 			ingredients={data.ingredients}
+			directions={data.directions}
 			onDocChange={(text) => (editorText = text)}
 		/>
 	{:else}
