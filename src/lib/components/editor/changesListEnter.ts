@@ -225,22 +225,30 @@ export function changesShellSource(deps: {
 		};
 
 		const options: Completion[] = [];
+		let order = 0;
+		const nextOrder = (): string => String(order++).padStart(4, '0');
 		options.push({
 			label: isIngredientList ? 'add ingredient change' : 'add direction change',
 			detail: 'insert an add-change shell',
 			type: 'keyword',
+			sortText: nextOrder(),
 			apply: (view: EditorView, _completion: Completion, from: number) => {
 				insertOp(view, from, shellText(enc.key));
 			}
 		});
 
 		// Fork targeting: one Edit/Remove pair per inherited row the
-		// buffer doesn't claim yet.
+		// buffer doesn't claim yet. Rows are ordered by name, and each
+		// option gets a `sortText` holding its insertion index — CM's
+		// default compareCompletions sorts by label, which would split
+		// every Edit/Remove pair.
 		const used = deps.used();
 		const rows = isIngredientList
 			? Object.entries(deps.ingredients())
 			: Object.entries(deps.directions());
-		const sorted = rows.sort((a, b) => a[0].localeCompare(b[0]));
+		const displayName = (row: unknown): string =>
+			isIngredientList ? (row as IngredientOption).name : truncate((row as DirectionOption).body);
+		const sorted = rows.sort((a, b) => displayName(a[1]).localeCompare(displayName(b[1])));
 		for (const [rowId, row] of sorted) {
 			if (used.has(rowId)) continue;
 			if (isIngredientList) {
@@ -249,6 +257,7 @@ export function changesShellSource(deps: {
 					label: `Edit ${ing.name}`,
 					detail: 'edit this inherited ingredient',
 					type: 'keyword',
+					sortText: nextOrder(),
 					apply: (view: EditorView, _completion: Completion, from: number) => {
 						insertOp(view, from, editIngredientOp(rowId, ing));
 					}
@@ -257,6 +266,7 @@ export function changesShellSource(deps: {
 					label: `Remove ${ing.name}`,
 					detail: 'remove this inherited ingredient',
 					type: 'keyword',
+					sortText: nextOrder(),
 					apply: (view: EditorView, _completion: Completion, from: number) => {
 						insertOp(view, from, removeOp(rowId));
 					}
@@ -274,6 +284,7 @@ export function changesShellSource(deps: {
 					label: `Edit ${label}`,
 					detail: 'edit this inherited direction',
 					type: 'keyword',
+					sortText: nextOrder(),
 					apply: (view: EditorView, _completion: Completion, from: number) => {
 						insertOp(view, from, editDirectionOp(rowId, dir));
 					}
@@ -282,6 +293,7 @@ export function changesShellSource(deps: {
 					label: `Remove ${label}`,
 					detail: 'remove this inherited direction',
 					type: 'keyword',
+					sortText: nextOrder(),
 					apply: (view: EditorView, _completion: Completion, from: number) => {
 						insertOp(view, from, removeOp(rowId));
 					}
